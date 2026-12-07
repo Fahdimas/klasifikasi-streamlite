@@ -1,0 +1,13 @@
+services:
+  klasifikasi-streamlit:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: klasifikasi-streamlit:latest
+    restart: unless-stopped
+    ports:
+      # Container 8501 -> host 8501. Ganti angka kiri sesuai port yang diarahkan proxy/domain kamu.
+      - "8501:8501"
+    # Kalau video WebRTC tidak muncul di server (UDP diblokir NAT Docker),
+    # hapus blok "ports" di atas lalu aktifkan baris ini (app jalan di port 8501 host):
+    # network_mode: host
