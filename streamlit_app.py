@@ -57,7 +57,11 @@ except Exception as exc:
     st.error(f"Model tidak bisa dimuat dari `{fitur.MODEL_PATH}`: {exc}")
     st.stop()
 
-sound_on = st.toggle("🔊 Suara", value=True)
+col_a, col_b = st.columns([1, 1])
+with col_a:
+    sound_on = st.toggle("🔊 Suara", value=True)
+with col_b:
+    test_clicked = st.button("Tes suara")
 
 ctx = webrtc_streamer(
     key="rapi-live",
@@ -74,15 +78,32 @@ ctx = webrtc_streamer(
 verdict_ph = st.empty()
 info_ph = st.empty()
 sound_ph = st.empty()
+test_ph = st.empty()
 render_verdict(verdict_ph, None)
 
 
-def play(state):
-    data, mime = fitur.get_audio(state)
-    sound_ph.empty()          # kosongkan dulu supaya elemen audio dibuat ulang dan autoplay jalan lagi
-    time.sleep(0.15)
-    sound_ph.audio(data, format=mime, autoplay=True)
+_play_count = [0]
 
+
+def play(state, placeholder=None):
+    """Bunyikan suara. Tidak boleh sampai mematikan loop deteksi kalau gagal."""
+    ph = placeholder or sound_ph
+    try:
+        data, mime = fitur.get_audio(state)
+        # Streamlit memberi ID elemen dari isi audio: data yang sama dua kali dalam satu run
+        # menyebabkan StreamlitDuplicateElementId. Tambah byte kosong di ujung (tidak terdengar)
+        # supaya tiap panggilan unik.
+        _play_count[0] += 1
+        data = data + b"\x00" * _play_count[0]
+        ph.empty()            # kosongkan dulu supaya elemen audio dibuat ulang dan autoplay jalan lagi
+        time.sleep(0.15)
+        ph.audio(data, format=mime, autoplay=True)
+    except Exception as exc:
+        info_ph.warning(f"Suara gagal diputar: {exc}")
+
+
+if test_clicked:
+    play("berantakan", test_ph)   # tombol = interaksi user, jadi browser mengizinkan suara
 
 if ctx.state.playing:
     if sound_on:              # siapkan suara di awal supaya tidak telat saat dibutuhkan
