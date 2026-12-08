@@ -14,9 +14,26 @@ from live_processor import Processor
 
 STABLE_TICKS = 3        # status harus stabil N kali baca sebelum bunyi (anti salah alarm)
 REPEAT_MESSY_S = 8      # selama masih berantakan, ulangi peringatan tiap N detik
-POLL_S = 0.25
+POLL_S = 0.4            # jeda baca hasil (lebih jarang = lebih ringan di HP & server)
 
-RTC_CONFIG = {"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}
+
+def build_rtc_config():
+    """STUN dulu. Kalau TURN diisi di Secrets Streamlit, dipakai juga (jauh lebih stabil di data seluler/NAT)."""
+    servers = [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]
+    try:
+        url = st.secrets.get("TURN_URL", "")
+        if url:
+            servers.append({
+                "urls": [u.strip() for u in str(url).split(",") if u.strip()],
+                "username": str(st.secrets.get("TURN_USERNAME", "")),
+                "credential": str(st.secrets.get("TURN_CREDENTIAL", "")),
+            })
+    except Exception:
+        pass            # tidak ada secrets -> cukup STUN
+    return {"iceServers": servers}
+
+
+RTC_CONFIG = build_rtc_config()
 
 st.set_page_config(page_title="Deteksi Rapi / Berantakan", page_icon="👟", layout="centered")
 
@@ -89,12 +106,16 @@ ctx = webrtc_streamer(
     mode=WebRtcMode.SENDRECV,
     rtc_configuration=RTC_CONFIG,
     media_stream_constraints={
-        "video": {"facingMode": "environment", "width": {"ideal": 640}, "height": {"ideal": 480}},
+        "video": {"facingMode": "environment", "width": {"ideal": 480}, "height": {"ideal": 360},
+                  "frameRate": {"ideal": 15}},
         "audio": False,
     },
     video_processor_factory=Processor,
     async_processing=True,
 )
+
+if not ctx.state.playing and getattr(ctx.state, "signalling", False):
+    st.info("⏳ Menyambungkan kamera... di HP bisa 10-30 detik. Jangan ditutup dulu.")
 
 verdict_ph = st.empty()
 info_ph = st.empty()
@@ -135,18 +156,29 @@ if ctx.state.playing:
         fitur.get_audio("rapi")
 
     announced, cand, cand_n, last_sound = None, None, 0, 0.0
+    last_shown, last_n_events, last_error, last_info_t = None, -1, None, 0.0
 
     while ctx.state.playing:
         proc = ctx.video_processor
         if proc is not None:
             proc.hold_on_motion = hold_motion
             state, latency_ms, error, moving, events = proc.snapshot()
-            render_verdict(verdict_ph, "gerak" if moving else state, held=state)
-            render_events(events_ph, events)
-            if error:
-                info_ph.warning(error)
-            elif state:
+
+            # Update layar hanya kalau ada yang berubah (kurangi lalu lintas ke HP)
+            shown = ("gerak" if moving else state, state)
+            if shown != last_shown:
+                render_verdict(verdict_ph, shown[0], held=shown[1])
+                last_shown = shown
+            if len(events) != last_n_events:
+                render_events(events_ph, events)
+                last_n_events = len(events)
+            if error != last_error:
+                if error:
+                    info_ph.warning(error)
+                last_error = error
+            elif not error and state and time.time() - last_info_t > 2:
                 info_ph.caption(f"Latensi model: {latency_ms:.0f} ms")
+                last_info_t = time.time()
 
             if state and sound_on:
                 cand_n = cand_n + 1 if state == cand else 1

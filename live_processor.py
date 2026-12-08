@@ -18,7 +18,8 @@ import fitur
 
 SIZE = fitur.SIZE
 SMOOTH_N = 5            # rata-rata N prediksi terakhir biar label tidak kedip-kedip
-IDLE_EXIT_S = 15        # thread berhenti kalau tidak ada frame masuk selama ini
+IDLE_EXIT_S = 15        # thread berhenti kalau frame berhenti masuk selama ini
+STARTUP_WAIT_S = 180    # sebelum frame pertama: sambungan WebRTC di HP bisa lama, jangan menyerah dulu
 MIN_SAMPLES = 3         # butuh minimal N prediksi sebelum status boleh berubah
 
 # Deteksi gerakan (orang lewat). Bisa disetel kalau kamera/lab-nya beda.
@@ -51,6 +52,7 @@ class Processor:
         self._latency_ms = 0.0
         self._error = None
         self._last_frame_t = time.time()
+        self._got_frame = False
         # gerakan
         self.hold_on_motion = True          # diatur dari halaman Streamlit
         self._prev_gray = None
@@ -70,6 +72,7 @@ class Processor:
         with self._lock:
             self._latest = small
             self._last_frame_t = now
+            self._got_frame = True
             state = self._state
             moving = self._is_moving(now)
         self._draw_overlay(img, "gerak" if moving else state)
@@ -119,7 +122,8 @@ class Processor:
             with self._lock:
                 frame, self._latest = self._latest, None
                 idle = time.time() - self._last_frame_t
-            if idle > IDLE_EXIT_S:
+                limit = IDLE_EXIT_S if self._got_frame else STARTUP_WAIT_S
+            if idle > limit:
                 return
             if frame is None:
                 time.sleep(0.03)
