@@ -140,7 +140,7 @@ def _beep_wav(freqs, dur=0.18, sr=22050):
 @functools.lru_cache(maxsize=4)
 def get_audio(state):
     """Return (bytes, mime). Suara ucapan Indonesia via gTTS, fallback bip."""
-    text = "Berantakan, tolong dirapikan" if state == "berantakan" else "Rapi"
+    text = "Berantakan" if state == "berantakan" else "Rapi"
     try:
         from gtts import gTTS
         buf = io.BytesIO()

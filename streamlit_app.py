@@ -27,6 +27,7 @@ st.markdown(
       .verdict { text-align:center; border-radius:16px; padding:22px 10px; margin-top:8px; }
       .verdict .k { font-size:.78rem; letter-spacing:.08em; text-transform:uppercase; font-weight:800; opacity:.7; }
       .verdict .l { font-size:clamp(2.2rem,10vw,3.8rem); font-weight:900; line-height:1.1; margin-top:4px; }
+      .verdict .s { font-size:.85rem; font-weight:600; margin-top:6px; opacity:.85; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -36,16 +37,34 @@ THEME = {
     "rapi": ("#E1F5F0", "#0E8A72", "RAPI"),
     "berantakan": ("#FDEAEF", "#C8234C", "BERANTAKAN"),
     None: ("#EEF2F3", "#64748B", "—"),
+    "gerak": ("#FEF3C7", "#B45309", "ADA GERAKAN"),
 }
 
 
-def render_verdict(placeholder, state):
+def render_verdict(placeholder, state, held=None):
     bg, fg, text = THEME[state]
+    sub = ""
+    if state == "gerak":
+        last = {"rapi": "RAPI", "berantakan": "BERANTAKAN"}.get(held, "belum ada")
+        sub = f'<div class="s">Hasil terakhir ditahan: {last}. Menunggu gambar diam...</div>'
     placeholder.markdown(
         f'<div class="verdict" style="background:{bg};color:{fg}">'
-        f'<div class="k">Status Sepatu</div><div class="l">{text}</div></div>',
+        f'<div class="k">Status Sepatu</div><div class="l">{text}</div>{sub}</div>',
         unsafe_allow_html=True,
     )
+
+
+def render_events(placeholder, events):
+    if not events:
+        placeholder.caption("Riwayat perubahan: belum ada.")
+        return
+    name = {None: "awal", "rapi": "RAPI", "berantakan": "BERANTAKAN"}
+    lines = [
+        f"- `{t.strftime('%H:%M:%S')}` {name[a]} → **{name[b]}**" if a else
+        f"- `{t.strftime('%H:%M:%S')}` terdeteksi pertama: **{name[b]}**"
+        for t, a, b in reversed(events)
+    ]
+    placeholder.markdown("**Riwayat perubahan** (WIB)\n\n" + "\n".join(lines))
 
 
 st.title("👟 Deteksi Real-Time")
@@ -60,6 +79,8 @@ except Exception as exc:
 col_a, col_b = st.columns([1, 1])
 with col_a:
     sound_on = st.toggle("🔊 Suara", value=True)
+    hold_motion = st.toggle("✋ Tahan saat ada gerakan", value=True,
+                            help="Matikan kalau kamera dipegang tangan / goyang, supaya tetap memindai.")
 with col_b:
     test_clicked = st.button("Tes suara")
 
@@ -79,7 +100,10 @@ verdict_ph = st.empty()
 info_ph = st.empty()
 sound_ph = st.empty()
 test_ph = st.empty()
+events_ph = st.empty()
 render_verdict(verdict_ph, None)
+render_events(events_ph, [])
+st.caption("🔒 Tidak ada gambar atau data yang disimpan di server. Semua diproses di memori dan hilang saat ditutup.")
 
 
 _play_count = [0]
@@ -115,8 +139,10 @@ if ctx.state.playing:
     while ctx.state.playing:
         proc = ctx.video_processor
         if proc is not None:
-            state, latency_ms, error = proc.snapshot()
-            render_verdict(verdict_ph, state)
+            proc.hold_on_motion = hold_motion
+            state, latency_ms, error, moving, events = proc.snapshot()
+            render_verdict(verdict_ph, "gerak" if moving else state, held=state)
+            render_events(events_ph, events)
             if error:
                 info_ph.warning(error)
             elif state:
